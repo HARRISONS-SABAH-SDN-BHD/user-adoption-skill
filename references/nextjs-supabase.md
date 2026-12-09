@@ -1,4 +1,6 @@
-# Next.js App Router + Supabase install
+# Next.js App Router + Supabase Auth install
+
+For **Vite + Express** apps, use [vite-express-supabase.md](vite-express-supabase.md) instead.
 
 ## Prerequisites
 

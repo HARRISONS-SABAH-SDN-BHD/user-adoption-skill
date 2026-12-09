@@ -1,4 +1,4 @@
-"use client";
+"use client"; // Next.js App Router only — remove this line for Vite.
 
 import { useMemo, useRef, useState } from "react";
 

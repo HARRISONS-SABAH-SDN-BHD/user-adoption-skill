@@ -1,6 +1,11 @@
 # user-adoption-skill
 
-**AI agent skill that installs a privacy-first user adoption page and server-side usage analytics into a Next.js App Router + Supabase app** — for Cursor, Claude Code, Codex, Antigravity, Gemini CLI, and any [Agent Skills](https://agentskills.io/specification) compatible tool.
+**AI agent skill that installs a privacy-first user adoption page and server-side usage analytics** into:
+
+- **Next.js App Router + Supabase Auth**, or
+- **Vite + React Router + Express + Supabase DB** (app auth / service role)
+
+Works with Cursor, Claude Code, Codex, Antigravity, Gemini CLI, and any [Agent Skills](https://agentskills.io/specification) compatible tool.
 
 Tracks **logins, sessions, feature use, workflows, DAU / WAU / MAU, and errors**.  
 Does **not** track visitor IP, user-agent, raw search text, passwords, or tokens.
@@ -24,7 +29,7 @@ Internal apps need adoption answers without a third-party tracker:
 - Which features stick? Where do workflows abandon?
 - What is DAU / WAU / MAU for the people who should use the product?
 
-**user-adoption-skill** teaches your coding agent to add a gated `/adoption` report and `usage_record_usage` event pipeline — copied from a production-proven pattern, sanitized for any Next.js + Supabase app.
+**user-adoption-skill** teaches your coding agent to add a gated `/adoption` report and `usage_record_usage` event pipeline — copied from a production-proven pattern, sanitized for Next.js + Supabase Auth **and** Vite + Express apps that already use Supabase as the database.
 
 ---
 
@@ -42,11 +47,10 @@ Internal apps need adoption answers without a third-party tracker:
 
 ## Requirements
 
-| Capability | Used for |
-|------------|----------|
-| **Next.js App Router** | Report page + server recording |
-| **Supabase Auth + SQL** | Identity, RLS, RPCs |
-| Existing profiles / roles table | Admin gate + eligible users |
+| Host | Needs |
+|------|-------|
+| **Next.js App Router** | Supabase Auth + SQL, server recording |
+| **Vite + Express** | Supabase SQL + service-role server client, app session middleware |
 
 No analytics npm packages. No IP collection.
 
@@ -122,7 +126,7 @@ git -C ~/.cursor/skills/user-adoption-skill pull
 
 | Command | What it does |
 |---------|----------------|
-| `/adopt` | Full install: SQL + `lib/usage` + `/adoption` page + record call sites |
+| `/adopt` | Full install: SQL + usage helpers + `/adoption` UI + record call sites |
 | `/adopt-audit` | Check gates, privacy (no IP/UA), meaningful-use, and missing events |
 | `/adopt-event <name>` | Add one event through SQL, contract, and call site |
 | `/adopt-report` | Extend or explain report metrics without changing writes |
@@ -134,7 +138,7 @@ git -C ~/.cursor/skills/user-adoption-skill pull
 ```
 
 ```
-Add a user adoption page like DAU WAU MAU for this Next.js Supabase app
+Add a user adoption page like DAU WAU MAU for this Vite Express app
 ```
 
 ```
@@ -153,17 +157,30 @@ Add a user adoption page like DAU WAU MAU for this Next.js Supabase app
 
 ## What gets installed
 
+### Next.js App Router
+
 ```
-supabase/migrations/..._usage.sql   # tables + RPCs
-lib/usage/contract.ts               # event builders + privacy allow-list
-lib/usage/record.ts                 # swallow-errors writer
-components/adoption-table.tsx       # sortable / filterable / CSV tables
-app/adoption/page.tsx               # gated report UI
+supabase/migrations/..._usage.sql
+lib/usage/contract.ts
+lib/usage/record.ts
+components/adoption-table.tsx
+app/adoption/page.tsx
+```
+
+### Vite + Express
+
+```
+supabase/migrations/..._usage.sql
+server/usage/contract.ts
+server/usage/record.ts
+server/... adoption API routes
+src/components/adoption-table.tsx
+src/pages/AdoptionPage.tsx
 ```
 
 Events are written **only on the server**. The report is visible to admins (adapt role check). Recording failures never break login or product pages.
 
-Details: [references/nextjs-supabase.md](references/nextjs-supabase.md) · [references/metrics.md](references/metrics.md) · [references/privacy.md](references/privacy.md)
+Details: [references/nextjs-supabase.md](references/nextjs-supabase.md) · [references/vite-express-supabase.md](references/vite-express-supabase.md) · [references/metrics.md](references/metrics.md) · [references/privacy.md](references/privacy.md)
 
 ---
 
@@ -171,7 +188,7 @@ Details: [references/nextjs-supabase.md](references/nextjs-supabase.md) · [refe
 
 - No visitor IP or user-agent
 - No raw search text, passwords, or tokens
-- `user_id` / `session_id` set inside a security-definer RPC from the JWT
+- Identity from Supabase JWT **or** Express middleware actor (service role)
 - Metadata keys are allow-listed in TypeScript **and** SQL
 
 ---
@@ -182,11 +199,23 @@ Details: [references/nextjs-supabase.md](references/nextjs-supabase.md) · [refe
 user-adoption-skill/
 ├── SKILL.md
 ├── README.md
+├── VERSION
 ├── LICENSE
 ├── commands/          # /adopt, /adopt-audit, /adopt-event, /adopt-report
-├── references/        # metrics, schema, privacy, hosts, install guide
-└── templates/         # SQL + TypeScript starters
+├── references/        # metrics, schema, privacy, hosts, install guides
+└── templates/         # SQL + Next.js + Vite/Express starters
 ```
+
+---
+
+## Version History
+
+### v1.0.0 (Current)
+
+- Support Vite + Express + Supabase DB hosts (not only Next.js + Supabase Auth)
+- Service-role `actor` recording path for app auth (employee id / role / session)
+- Express adoption report API + React Router `/adoption` page templates
+- `user_id` stored as text; `canViewAdoption` includes `super_admin`
 
 ---
 

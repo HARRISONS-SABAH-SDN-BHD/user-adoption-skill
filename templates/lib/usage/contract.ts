@@ -87,20 +87,52 @@ export type UsageEvent = {
   entities?: UsageEntity[];
 };
 
-/** Wire to your changelog / package version. */
+function readEnv(...names: string[]) {
+  if (typeof process === "undefined" || !process.env) return "";
+  for (const name of names) {
+    const value = process.env[name];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+/**
+ * Wire to your changelog / package version.
+ * Recording runs on the server — set NEXT_PUBLIC_*, VITE_*, or APP_VERSION there.
+ */
 export function appVersion() {
-  return process.env.NEXT_PUBLIC_APP_VERSION || "0.0.0";
+  return (
+    readEnv(
+      "NEXT_PUBLIC_APP_VERSION",
+      "VITE_APP_VERSION",
+      "APP_VERSION",
+      "npm_package_version",
+    ) || "0.0.0"
+  );
 }
 
 export function appEnvironment() {
-  const value =
-    process.env.NEXT_PUBLIC_APP_ENV || process.env.VERCEL_ENV || "development";
-  return value.slice(0, 32);
+  return readEnv(
+    "NEXT_PUBLIC_APP_ENV",
+    "VITE_APP_ENV",
+    "APP_ENV",
+    "VERCEL_ENV",
+    "NODE_ENV",
+  ).slice(0, 32) || "development";
 }
 
-/** Adapt role names to the host app. */
+/**
+ * Adapt role names to the host app.
+ * Next.js templates often use admin/super; Vite apps often use super_admin.
+ */
 export function canViewAdoption(role: string | null | undefined) {
-  return role === "admin" || role === "super";
+  const value = (role || "").toLowerCase();
+  return (
+    value === "admin" ||
+    value === "super" ||
+    value === "super_admin" ||
+    value === "superadmin"
+  );
 }
 
 export function shouldRecord(userId: string | null | undefined) {

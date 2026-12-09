@@ -9,7 +9,7 @@ product; keep the same privacy rules.
 |-------|------|
 | `user_login` | Sign-in succeeds |
 | `user_logout` | Sign-out |
-| `session_started` | First event for a Supabase session (auto or explicit) |
+| `session_started` | First event for a session id (Supabase JWT or server-minted) |
 | `session_ended` | Sign-out |
 
 ## Product (map these to real screens)

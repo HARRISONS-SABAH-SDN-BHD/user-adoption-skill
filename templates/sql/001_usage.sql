@@ -1,9 +1,13 @@
--- Privacy-first usage analytics for Next.js + Supabase.
--- Identity comes from the signed-in session. Callers cannot set user_id or session_id.
+-- Privacy-first usage analytics for Next.js + Supabase Auth, or Vite + Express
+-- apps that use Supabase as the database (service-role writes).
+--
+-- Identity:
+--   - Supabase Auth JWT: user_id / session_id come from auth.uid() / JWT claims.
+--   - Express service role: pass a trusted actor jsonb; browser cannot forge it.
 -- Never store IP addresses, user agents, passwords, tokens, or raw search text.
 --
--- Adapt usage_is_admin() and eligible-user CTEs to your profiles / memberships tables.
--- Replace APPLICATION_NAME below to match lib/usage/contract.ts APP_NAME.
+-- Adapt usage_is_admin() and eligible-user CTEs to your profiles / app-user tables.
+-- Keep application name in sync with contract.ts APP_NAME.
 
 create table if not exists public.usage_events (
   event_id uuid primary key default gen_random_uuid(),
@@ -12,7 +16,7 @@ create table if not exists public.usage_events (
   application text not null default 'App',
   application_version text not null,
   environment text not null,
-  user_id uuid,
+  user_id text,
   user_role text,
   branch text,
   session_id uuid,
@@ -107,6 +111,10 @@ declare
   header_key text;
   digest text;
 begin
+  -- Express / service-role callers gate in application middleware first.
+  if coalesce(auth.role(), '') = 'service_role' then
+    return true;
+  end if;
   if public.usage_is_admin() then
     return true;
   end if;
@@ -220,14 +228,19 @@ create trigger usage_events_guard
   before insert or update on public.usage_events
   for each row execute function public.usage_events_guard();
 
-create or replace function public.usage_record_usage(events jsonb)
+create or replace function public.usage_record_usage(
+  events jsonb,
+  actor jsonb default null
+)
 returns void
 language plpgsql
 security definer
 set search_path = public
 as $$
 declare
-  uid uuid := auth.uid();
+  auth_uid text := auth.uid()::text;
+  is_service boolean := coalesce(auth.role(), '') = 'service_role';
+  uid text;
   sid uuid;
   role text;
   item jsonb;
@@ -254,19 +267,36 @@ begin
     return;
   end if;
 
-  begin
-    sid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
-  exception when others then
+  if auth_uid is not null then
+    -- Supabase Auth path: ignore caller-supplied actor.
+    uid := auth_uid;
+    begin
+      sid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
+    exception when others then
+      sid := null;
+    end;
+    -- >>> ADAPT: map JWT user → role (profiles, memberships, …).
+    select p.role into role
+    from public.profiles p
+    where p.id::text = uid
+    limit 1;
+  elsif is_service and actor is not null and jsonb_typeof(actor) = 'object' then
+    -- Express / service-role path: trust actor built in server middleware only.
+    uid := nullif(left(coalesce(actor ->> 'user_id', ''), 128), '');
+    role := nullif(left(coalesce(actor ->> 'user_role', ''), 64), '');
+    begin
+      sid := nullif(actor ->> 'session_id', '')::uuid;
+    exception when others then
+      sid := null;
+    end;
+    if uid is null then
+      return;
+    end if;
+  else
+    -- Allow unauthenticated login-page errors only (anon / no actor).
+    uid := null;
+    role := null;
     sid := null;
-  end;
-
-  select p.role into role
-  from public.profiles p
-  where p.id = uid
-  limit 1;
-
-  -- Allow unauthenticated login-page errors only.
-  if uid is null then
     for item in select value from jsonb_array_elements(events)
     loop
       name := item.value ->> 'event_name';
@@ -358,8 +388,8 @@ begin
 end;
 $$;
 
-revoke all on function public.usage_record_usage(jsonb) from public;
-grant execute on function public.usage_record_usage(jsonb) to anon, authenticated;
+revoke all on function public.usage_record_usage(jsonb, jsonb) from public;
+grant execute on function public.usage_record_usage(jsonb, jsonb) to anon, authenticated, service_role;
 
 -- Period helper
 create or replace function public.usage_period_days(day_count integer)
@@ -535,7 +565,7 @@ $$;
 
 create or replace function public.usage_user_rows(day_count integer default 7)
 returns table (
-  user_id uuid,
+  user_id text,
   email text,
   role text,
   status text,
@@ -576,7 +606,8 @@ begin
   )
   select
     p.uid,
-    u.email::text,
+    -- >>> ADAPT: for Supabase Auth join auth.users; for app-auth join your app-user table.
+    coalesce(u.email::text, p.uid) as email,
     p.role,
     case
       when p.login_count = 1 and p.last_active is null then 'Logged in once'
@@ -591,7 +622,8 @@ begin
     p.active_days::bigint,
     p.sessions::bigint
   from per_user p
-  left join auth.users u on u.id = p.uid
+  left join auth.users u
+    on u.id::text = p.uid
   order by p.last_active desc nulls last;
 end;
 $$;
@@ -675,14 +707,14 @@ begin
   return query
   select
     e.event_timestamp,
-    u.email::text,
+    coalesce(u.email::text, e.user_id) as email,
     e.branch,
     e.module,
     e.page,
     e.event_name,
     e.metadata ->> 'error_code'
   from public.usage_events e
-  left join auth.users u on u.id = e.user_id
+  left join auth.users u on u.id::text = e.user_id
   where e.event_timestamp >= now() - make_interval(days => days)
     and e.event_name in ('error_occurred', 'export_failed', 'access_denied')
   order by e.event_timestamp desc
@@ -695,8 +727,8 @@ revoke all on function public.usage_daily_rows(integer) from public;
 revoke all on function public.usage_user_rows(integer) from public;
 revoke all on function public.usage_feature_rows(integer) from public;
 revoke all on function public.usage_error_rows(integer) from public;
-grant execute on function public.usage_company(integer) to authenticated;
-grant execute on function public.usage_daily_rows(integer) to authenticated;
-grant execute on function public.usage_user_rows(integer) to authenticated;
-grant execute on function public.usage_feature_rows(integer) to authenticated;
-grant execute on function public.usage_error_rows(integer) to authenticated;
+grant execute on function public.usage_company(integer) to authenticated, service_role;
+grant execute on function public.usage_daily_rows(integer) to authenticated, service_role;
+grant execute on function public.usage_user_rows(integer) to authenticated, service_role;
+grant execute on function public.usage_feature_rows(integer) to authenticated, service_role;
+grant execute on function public.usage_error_rows(integer) to authenticated, service_role;

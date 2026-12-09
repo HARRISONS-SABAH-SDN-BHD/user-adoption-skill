@@ -14,9 +14,9 @@ All objects use the `usage_` prefix so they do not collide with app-specific
 | event_timestamp | timestamptz |
 | application | forced by trigger to `APP_NAME` |
 | application_version, environment | short strings |
-| user_id, user_role | from auth + profiles inside RPC |
+| user_id, user_role | text id + role (Supabase Auth uid **or** app actor key) |
 | branch | optional tenant / workspace / site id |
-| session_id | from JWT `session_id` claim |
+| session_id | JWT `session_id` claim **or** server-minted session uuid |
 | correlation_id | request correlation uuid |
 | page, module | short labels |
 | entity_type, entity_id | optional |
@@ -42,8 +42,8 @@ report RPCs in development.
 |----------|------|
 | `usage_is_meaningful(event_name)` | Denominator for activation / adoption |
 | `usage_metadata(raw)` | Strip disallowed metadata keys |
-| `usage_record_usage(events jsonb)` | Security definer writer |
-| `usage_can_read()` | Admin role **or** matching `x-adoption-dev` header |
+| `usage_record_usage(events jsonb, actor jsonb default null)` | Security definer writer |
+| `usage_can_read()` | Admin role, `service_role`, **or** matching `x-adoption-dev` header |
 | `usage_company(day_count)` | Company KPI row |
 | `usage_*_rows(day_count)` | Table sections for the page |
 
@@ -53,9 +53,11 @@ report RPCs in development.
 
 Inside `usage_record_usage`:
 
-- `user_id := auth.uid()`
-- `session_id` from JWT claims
-- Caller-supplied user_id / session_id are ignored
+- If `auth.uid()` is present: `user_id := auth.uid()::text`, session from JWT;
+  ignore `actor`.
+- Else if `auth.role() = 'service_role'`: require trusted `actor`
+  `{ user_id, user_role?, session_id? }` from Express — never from the browser.
+- Else: only allow-listed unauthenticated login-page errors.
 
 Auto-insert `session_started` once per session (unique partial index).
 
@@ -63,9 +65,13 @@ Auto-insert `session_started` once per session (unique partial index).
 
 Replace stubs:
 
-1. `usage_is_admin()` — map to the app's super/admin check.
-2. Eligible-user CTEs — join the real profiles / memberships tables.
+1. `usage_is_admin()` — map to the app's super/admin check (Next.js / RLS path).
+2. Eligible-user CTEs — join the real profiles / app-user tables.
 3. Feature catalog in `usage_feature_rows` — map event names to product features.
 4. Workflow definitions — match real screen sequences.
+5. `usage_user_rows` email join — `auth.users` **or** app-user table.
 
-See [nextjs-supabase.md](nextjs-supabase.md) for application wiring.
+See:
+
+- [nextjs-supabase.md](nextjs-supabase.md)
+- [vite-express-supabase.md](vite-express-supabase.md)
